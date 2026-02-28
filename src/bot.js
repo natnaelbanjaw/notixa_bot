@@ -110,7 +110,7 @@ bot.onText(/\/help/, async (msg) => {
     [
       "Commands:",
       "/addkeyword - add keyword (global or specific chat)",
-      "/addlink - add monitored chat",
+      // "/addlink - add monitored chat",
       "/mykeywords - list your keywords",
       "/mychats - list your monitored chats",
       "/removechat <chatId> - stop monitoring a chat",
