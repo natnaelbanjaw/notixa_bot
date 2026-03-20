@@ -21,6 +21,9 @@ if (process.env.TELEGRAM_API_URL) {
 }
 
 export const bot = new TelegramBot(process.env.BOT_TOKEN, botOptions);
+if (!process.env.BOT_TOKEN) {
+  throw new Error("❌ BOT_TOKEN is missing");
+}
 
 bot.on("polling_error", (error) => {
   const cause = error?.cause?.message ? ` | cause: ${error.cause.message}` : "";
