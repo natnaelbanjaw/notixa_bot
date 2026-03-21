@@ -7,7 +7,10 @@ import "./bot.js";
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+// Always bind to the Render-provided PORT; default to 3000 locally.
+// Explicit host avoids dual‑stack surprises in containers.
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = "0.0.0.0";
 
 // Error handlers
 process.on("uncaughtException", (err) => {
@@ -34,8 +37,8 @@ app.get("/health", (req, res) => {
 });
 
 // 🚀 START SERVER FIRST
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`🚀 Server running on http://${HOST}:${PORT}`);
 
   // THEN start background services
   startApp();
