@@ -357,8 +357,12 @@ bot.on("message", async (msg) => {
       await loadCache();
       await bot.sendMessage(msg.chat.id, `Keyword "${keyword}" added.`);
     } catch (error) {
-      console.error("❌ Add keyword flow error:", error);
-      await bot.sendMessage(msg.chat.id, "Failed to add keyword. Check target chat/link.");
+  console.error("❌ FULL ERROR:", error);
+
+  if (error.errorMessage) {
+    console.error("❌ Telegram error:", error.errorMessage);
+  }
+    await bot.sendMessage(msg.chat.id, "Failed to add keyword. Check target chat/link.");
     } finally {
       delete userStates[userId];
     }
