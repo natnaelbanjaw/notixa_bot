@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import readline from "readline";

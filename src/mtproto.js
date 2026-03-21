@@ -11,8 +11,13 @@ const apiHash = process.env.API_HASH;
 
 // 🚨 MUST exist (no fallback to empty string)
 if (!process.env.TELEGRAM_STRING_SESSION) {
-  throw new Error("❌ TELEGRAM_STRING_SESSION is missing. Generate it locally first.");
+  throw new Error("❌ TELEGRAM_STRING_SESSION is missing in environment");
 }
+
+console.log(
+  "SESSION LENGTH:",
+  process.env.TELEGRAM_STRING_SESSION?.length
+);
 
 const stringSession = new StringSession(process.env.TELEGRAM_STRING_SESSION);
 
@@ -31,6 +36,11 @@ export async function startMTProto() {
 
   try {
     await client.connect(); // ✅ no login, just connect
+
+    const authorized = await client.isUserAuthorized();
+    if (!authorized) {
+      throw new Error("❌ Session is not authorized. Regenerate it.");
+    }
 
     console.log("✅ MTProto connected (session reused)");
 
