@@ -39,7 +39,23 @@ function toUniqueLowercase(list) {
 }
 
 async function resolveChatFromInput(inputText) {
-  const text = inputText.trim();
+  // Normalize supported chat formats:
+  // - https://t.me/username
+  // - http://t.me/username
+  // - t.me/username
+  // - @username
+  // - username
+  // - numeric chat/channel ids (-100...)
+  let text = inputText.trim();
+  text = text.replace(/^https?:\/\/t\.me\//i, "");
+  text = text.replace(/^t\.me\//i, "");
+  text = text.replace(/^@/, "");
+  text = text.replace(/\/$/, ""); // drop trailing slash if present
+
+  // Ensure MTProto client is connected before resolving entities
+  if (!client.connected) {
+    await client.connect();
+  }
 
   if (text.includes("t.me/+")) {
     const hash = text.split("+")[1]?.split("?")[0]?.trim();
@@ -61,8 +77,20 @@ async function resolveChatFromInput(inputText) {
     };
   }
 
-  const usernameOrId = text.replace("https://t.me/", "").replace("@", "").trim();
-  const entity = await client.getEntity(usernameOrId);
+  // Handle numeric chat IDs directly (e.g., -1001234567890)
+  const bare = text.replace("https://t.me/", "").replace("@", "").trim();
+  const isNumericId = /^-?\d+$/.test(bare);
+  const lookup = isNumericId ? BigInt(bare) : bare;
+
+  const entity = await client.getEntity(lookup);
+
+  // Join public channels/chats if not already joined (no-op if already a member)
+  try {
+    await client.invoke(new Api.channels.JoinChannel({ channel: entity }));
+  } catch (err) {
+    // Ignore errors like CHANNEL_PRIVATE or USER_ALREADY_PARTICIPANT
+  }
+
   return {
     chatId: entity.id.toString(),
     chatName: entity.title || entity.username || entity.firstName || `Chat ${entity.id}`,
