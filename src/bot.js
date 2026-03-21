@@ -41,58 +41,58 @@ function toUniqueLowercase(list) {
 async function resolveChatFromInput(inputText) {
   const raw = inputText.trim();
 
-  // Handle invite links before normalization (they need the hash part).
-  const inviteHash =
-    raw.match(/t\.me\/\+([^?\s]+)/i)?.[1] ||
-    raw.match(/t\.me\/joinchat\/([^?\s]+)/i)?.[1] ||
-    raw.match(/^\+([^?\s]+)/)?.[1];
-
-  if (inviteHash) {
-    if (!client.connected) await client.connect();
-    const result = await client.invoke(new Api.messages.ImportChatInvite({ hash: inviteHash }));
-    const chat = result.chats?.[0];
-    return {
-      chatId: chat.id.toString(),
-      chatName: chat.title || chat.username || `Chat ${chat.id}`,
-    };
-  }
-
-  // Normalize supported chat formats:
-  // - https://t.me/username
-  // - http://t.me/username
-  // - t.me/username
-  // - @username
-  // - username
-  // - numeric chat/channel ids (-100...)
-  let text = raw;
-  text = text.replace(/^https?:\/\/t\.me\//i, "");
-  text = text.replace(/^t\.me\//i, "");
-  text = text.replace(/^@/, "");
-  text = text.replace(/\/$/, ""); // drop trailing slash if present
-
-  // Ensure MTProto client is connected before resolving entities
-  if (!client.connected) {
-    await client.connect();
-  }
-
-  // Handle numeric chat IDs directly (e.g., -1001234567890)
-  const bare = text.replace("https://t.me/", "").replace("@", "").trim();
-  const isNumericId = /^-?\d+$/.test(bare);
-  const lookup = isNumericId ? BigInt(bare) : bare;
-
-  const entity = await client.getEntity(lookup);
-
-  // Join public channels/chats if not already joined (no-op if already a member)
   try {
-    await client.invoke(new Api.channels.JoinChannel({ channel: entity }));
-  } catch (err) {
-    // Ignore errors like CHANNEL_PRIVATE or USER_ALREADY_PARTICIPANT
-  }
+    if (!client.connected) {
+      await client.connect();
+    }
 
-  return {
-    chatId: entity.id.toString(),
-    chatName: entity.title || entity.username || entity.firstName || `Chat ${entity.id}`,
-  };
+    // Invite links
+    const inviteHash =
+      raw.match(/t\.me\/\+([^?\s]+)/i)?.[1] ||
+      raw.match(/t\.me\/joinchat\/([^?\s]+)/i)?.[1];
+
+    if (inviteHash) {
+      const result = await client.invoke(
+        new Api.messages.ImportChatInvite({ hash: inviteHash })
+      );
+
+      const chat = result.chats?.[0];
+      if (!chat) throw new Error("Invalid invite link");
+
+      return {
+        chatId: chat.id.toString(),
+        chatName: chat.title || "Unknown Chat",
+      };
+    }
+
+    // Normalize username
+    let username = raw
+      .replace(/^https?:\/\/t\.me\//, "")
+      .replace(/^t\.me\//, "")
+      .replace(/^@/, "")
+      .trim();
+
+    if (!username) throw new Error("Invalid input");
+
+    // Get entity
+    const entity = await client.getEntity(username);
+
+    // Try joining (IMPORTANT)
+    try {
+      await client.invoke(new Api.channels.JoinChannel({ channel: entity }));
+    } catch (joinError) {
+      console.log("⚠️ Join skipped:", joinError.errorMessage);
+    }
+
+    return {
+      chatId: entity.id.toString(),
+      chatName: entity.title || entity.username || "Unknown",
+    };
+
+  } catch (err) {
+    console.error("❌ resolveChatFromInput error:", err);
+    throw err;
+  }
 }
 
 async function upsertMonitoredChat(chatId, chatName, userId) {
