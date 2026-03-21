@@ -46,49 +46,61 @@ async function resolveChatFromInput(inputText) {
       await client.connect();
     }
 
-    // Invite links
+    // 1) Invite links (hash must remain intact)
     const inviteHash =
       raw.match(/t\.me\/\+([^?\s]+)/i)?.[1] ||
-      raw.match(/t\.me\/joinchat\/([^?\s]+)/i)?.[1];
+      raw.match(/t\.me\/joinchat\/([^?\s]+)/i)?.[1] ||
+      raw.match(/^\+([^?\s]+)/)?.[1];
 
     if (inviteHash) {
-      const result = await client.invoke(
-        new Api.messages.ImportChatInvite({ hash: inviteHash })
-      );
-
+      const result = await client.invoke(new Api.messages.ImportChatInvite({ hash: inviteHash }));
       const chat = result.chats?.[0];
       if (!chat) throw new Error("Invalid invite link");
-
       return {
         chatId: chat.id.toString(),
         chatName: chat.title || "Unknown Chat",
       };
     }
 
-    // Normalize username
-    let username = raw
-      .replace(/^https?:\/\/t\.me\//, "")
-      .replace(/^t\.me\//, "")
+    // 2) Normalize username / id
+    const normalized = raw
+      .replace(/^https?:\/\/t\.me\//i, "")
+      .replace(/^t\.me\//i, "")
       .replace(/^@/, "")
+      .replace(/\/$/, "")
       .trim();
 
-    if (!username) throw new Error("Invalid input");
+    if (!normalized) throw new Error("Invalid input");
 
-    // Get entity
-    const entity = await client.getEntity(username);
+    // 2a) Numeric ID path
+    if (/^-?\d+$/.test(normalized)) {
+      const entity = await client.getEntity(BigInt(normalized));
+      try {
+        await client.invoke(new Api.channels.JoinChannel({ channel: entity }));
+      } catch (joinError) {
+        console.log("⚠️ Join skipped:", joinError?.errorMessage || joinError?.message);
+      }
+      return {
+        chatId: entity.id.toString(),
+        chatName: entity.title || entity.username || "Unknown",
+      };
+    }
 
-    // Try joining (IMPORTANT)
+    // 2b) Username path: ResolveUsername hits Telegram servers (works even if unseen)
+    const result = await client.invoke(new Api.contacts.ResolveUsername({ username: normalized }));
+    const entity = result.chats?.[0] || result.users?.[0];
+    if (!entity) throw new Error("Username not found");
+
     try {
       await client.invoke(new Api.channels.JoinChannel({ channel: entity }));
     } catch (joinError) {
-      console.log("⚠️ Join skipped:", joinError.errorMessage);
+      console.log("⚠️ Join skipped:", joinError?.errorMessage || joinError?.message);
     }
 
     return {
       chatId: entity.id.toString(),
       chatName: entity.title || entity.username || "Unknown",
     };
-
   } catch (err) {
     console.error("❌ resolveChatFromInput error:", err);
     throw err;
@@ -357,12 +369,11 @@ bot.on("message", async (msg) => {
       await loadCache();
       await bot.sendMessage(msg.chat.id, `Keyword "${keyword}" added.`);
     } catch (error) {
-  console.error("❌ FULL ERROR:", error);
-
-  if (error.errorMessage) {
-    console.error("❌ Telegram error:", error.errorMessage);
-  }
-    await bot.sendMessage(msg.chat.id, "Failed to add keyword. Check target chat/link.");
+      console.error("❌ FULL ERROR:", error);
+      if (error.errorMessage) {
+        console.error("❌ Telegram error:", error.errorMessage);
+      }
+      await bot.sendMessage(msg.chat.id, `Error adding keyword: ${error.errorMessage || error.message || "unknown"}`);
     } finally {
       delete userStates[userId];
     }
