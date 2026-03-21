@@ -39,6 +39,24 @@ function toUniqueLowercase(list) {
 }
 
 async function resolveChatFromInput(inputText) {
+  const raw = inputText.trim();
+
+  // Handle invite links before normalization (they need the hash part).
+  const inviteHash =
+    raw.match(/t\.me\/\+([^?\s]+)/i)?.[1] ||
+    raw.match(/t\.me\/joinchat\/([^?\s]+)/i)?.[1] ||
+    raw.match(/^\+([^?\s]+)/)?.[1];
+
+  if (inviteHash) {
+    if (!client.connected) await client.connect();
+    const result = await client.invoke(new Api.messages.ImportChatInvite({ hash: inviteHash }));
+    const chat = result.chats?.[0];
+    return {
+      chatId: chat.id.toString(),
+      chatName: chat.title || chat.username || `Chat ${chat.id}`,
+    };
+  }
+
   // Normalize supported chat formats:
   // - https://t.me/username
   // - http://t.me/username
@@ -46,7 +64,7 @@ async function resolveChatFromInput(inputText) {
   // - @username
   // - username
   // - numeric chat/channel ids (-100...)
-  let text = inputText.trim();
+  let text = raw;
   text = text.replace(/^https?:\/\/t\.me\//i, "");
   text = text.replace(/^t\.me\//i, "");
   text = text.replace(/^@/, "");
@@ -55,26 +73,6 @@ async function resolveChatFromInput(inputText) {
   // Ensure MTProto client is connected before resolving entities
   if (!client.connected) {
     await client.connect();
-  }
-
-  if (text.includes("t.me/+")) {
-    const hash = text.split("+")[1]?.split("?")[0]?.trim();
-    const result = await client.invoke(new Api.messages.ImportChatInvite({ hash }));
-    const chat = result.chats?.[0];
-    return {
-      chatId: chat.id.toString(),
-      chatName: chat.title || chat.username || `Chat ${chat.id}`,
-    };
-  }
-
-  if (text.includes("t.me/joinchat/")) {
-    const hash = text.split("joinchat/")[1]?.split("?")[0]?.trim();
-    const result = await client.invoke(new Api.messages.ImportChatInvite({ hash }));
-    const chat = result.chats?.[0];
-    return {
-      chatId: chat.id.toString(),
-      chatName: chat.title || chat.username || `Chat ${chat.id}`,
-    };
   }
 
   // Handle numeric chat IDs directly (e.g., -1001234567890)
@@ -288,6 +286,9 @@ bot.on("message", async (msg) => {
   const userId = getUserId(msg);
   const text = msg.text?.trim();
   if (!text || text.startsWith("/")) return;
+
+  // Safety: avoid treating MTProto auth codes as keywords
+  if (/^\d{5,6}$/.test(text)) return;
 
   const state = userStates[userId];
   if (!state) return;
